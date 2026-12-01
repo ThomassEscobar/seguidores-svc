@@ -1,15 +1,15 @@
 # Seguidores — Microservicio de riesgo seguidores
 
-Microservicio correspondiente al **caso caso12 — DevConnect** (Red social de comunidad profesional) de la Evaluación Parcial N°1.
+Microservicio correspondiente al **caso caso12 — DevConnect** (Red social de comunidad profesional) de la Evaluación Parcial N°3.
 
 | Campo | Detalle |
 | :--- | :--- |
 | **Alumno** | Thomas Escobar, Nicolas Lagos |
 | **Docente** | Mauricio Velasquez |
 | **Asignatura** | Ingeniería DevOps — DOY0101 |
-| **Stack** | Spring Boot 3.5.12 · Java 21 · Maven · Spring Data JPA · H2 · springdoc-openapi |
+| **Stack** | Spring Boot 3.5.12 · Java 21 · Maven · Spring Data JPA · H2 · springdoc-openapi · AWS|
 | **Calidad** | JaCoCo cobertura LINE 70% · Cucumber (BDD) alineado a endpoints REST |
-| **Entrega** | Pipeline % Pruebas |
+| **Entrega** | Pipeline % Pruebas % Despliegue en AWS |
 
 ---
 
@@ -77,7 +77,64 @@ El archivo `docker-compose.yml` define la orquestación del servicio.
 * **Réplicas:** Aunque el pipeline despliega una instancia en el runner para evitar conflictos de puertos, el archivo de configuración está preparado para escalar horizontalmente (por ejemplo, en Docker Swarm o Kubernetes) usando múltiples réplicas.
 * **Healthchecks:** Configurados en el compose y en el Dockerfile para garantizar que el servicio solo reciba tráfico cuando esté listo.
 
-### 🤖 8. Declaración de Uso de IA
+### ☁️ 8. Despliegue en AWS EKS (Nube)
+
+Además del despliegue local vía Docker Compose, el proyecto está preparado para desplegarse en un clúster real de **Amazon EKS** (Elastic Kubernetes Service) en AWS, utilizando `eksctl` para la infraestructura y **Amazon ECR** para el registro de imágenes.
+
+**Prerrequisitos:**
+* Tener configuradas las credenciales de AWS (`aws configure` o variables de entorno del Learner Lab).
+* Tener instaladas las herramientas: `aws-cli`, `eksctl`, `kubectl` y `docker`.
+
+**Paso 1: Crear el clúster en EKS**
+El archivo `eks-cluster-lab.yaml` contiene la configuración del clúster (con OIDC habilitado para la integración con CloudWatch). Ejecuta el siguiente comando para crearlo (toma aproximadamente 15-20 minutos):
+```bash
+eksctl create cluster -f eks-cluster-lab.yaml --cfn-disable-termination-protection
+```
+
+**Paso 2: Construir y subir la imagen a Amazon ECR**
+Mientras el clúster se crea, abre otra terminal, autentícate en ECR y sube tu imagen:
+```bash
+# 1. Crear el repositorio en ECR
+aws ecr create-repository --repository-name seguidores-svc --region us-east-1
+
+# 2. Autenticar Docker en ECR
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 583509515986.dkr.ecr.us-east-1.amazonaws.com
+
+# 3. Construir la imagen
+docker build -t seguidores-svc .
+
+# 4. Etiquetar la imagen con la URI de ECR
+docker tag seguidores-svc:latest 583509515986.dkr.ecr.us-east-1.amazonaws.com/seguidores-svc:latest
+
+# 5. Subir la imagen a la nube
+docker push 583509515986.dkr.ecr.us-east-1.amazonaws.com/seguidores-svc:latest
+```
+
+**Paso 3: Desplegar los manifiestos de Kubernetes**
+Una vez que el clúster esté listo y la imagen subida, aplica los recursos en el siguiente orden:
+```bash
+# Crear namespace y configuraciones
+kubectl apply -f k8s/00-namespace.yaml
+kubectl apply -f k8s/01-configmap.yaml
+kubectl apply -f k8s/02-secret.yaml
+
+# Desplegar la aplicación y el servicio
+kubectl apply -f k8s/03-deployment.yaml
+kubectl apply -f k8s/04-service.yaml
+kubectl apply -f k8s/05-hpa.yaml
+
+# Aplicar políticas de auditoría/seguridad
+kubectl apply -f audit/01-rbac.yaml
+kubectl apply -f audit/02-network-policy.yaml
+
+# Verificar el estado de los Pods
+kubectl get pods -n seguidores-prod
+```
+
+**Paso 4: Observabilidad**
+Con OIDC habilitado y los manifiestos aplicados, los Pods enviarán métricas y logs a **Amazon CloudWatch**, permitiendo monitorear el rendimiento del microservicio en la nube.
+
+### 🤖 9. Declaración de Uso de IA
 
 Para el desarrollo de este proyecto, se utilizaron herramientas de Inteligencia Artificial (DeepSeek) como asistentes de productividad.
 
@@ -85,7 +142,7 @@ Para el desarrollo de este proyecto, se utilizaron herramientas de Inteligencia 
 * **¿Qué se validó manualmente?** Todo el código de negocio Java, las pruebas unitarias y la configuración del `pom.xml` fueron revisados, adaptados y ejecutados localmente para asegurar su correcto funcionamiento. Las políticas de seguridad y bloqueo fueron diseñadas y comprendidas por el equipo.
 * **Agradecimiento:** Se agradece especialmente a la IA (DeepSeek) por su guía paso a paso en la configuración del pipeline, la depuración de errores de Docker y la estructuración de la documentación, lo cual facilitó enormemente el aprendizaje y la implementación de este proyecto.
 
-### 💭 9. Conclusiones y Reflexiones Individuales
+### 💭 10. Conclusiones y Reflexiones Individuales
 
 **[Conclusión / Thomas Escobar]**
 
